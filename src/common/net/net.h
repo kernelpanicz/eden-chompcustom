@@ -29,6 +29,10 @@ struct Release {
     std::string html_url;
     std::optional<std::string> published_at;
 
+    // Only used by custom news feeds; Forgejo releases leave these empty.
+    std::optional<std::string> author;
+    std::optional<std::string> image_url;
+
     std::vector<Asset> assets;
 };
 
@@ -48,6 +52,13 @@ std::vector<Release> GetReleases();
 
 // Get all of the latest stable releases as text.
 std::optional<std::string> GetReleasesBody();
+
+// Get the URL of the built-in news feed.
+// Overridable with the EDEN_NEWS_URL environment variable.
+std::string GetNewsFeedUrl();
+
+// Get the built-in news feed body.
+std::optional<std::string> GetNewsBody();
 
 // Get the latest release of the current channel.
 std::optional<Release> GetLatestRelease();

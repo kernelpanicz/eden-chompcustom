@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: Copyright 2026 Eden Emulator Project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <cstdlib>
 #include <optional>
+#include <string>
 #include <utility>
 
 #include <boost/algorithm/string/classification.hpp>
@@ -178,6 +180,21 @@ std::vector<Release> GetReleasesFromJson(const std::string& body) {
     }
 
     return ec.value();
+}
+
+std::string GetNewsFeedUrl() {
+    if (const char* url = std::getenv("EDEN_NEWS_URL"); url && *url) {
+        return url;
+    }
+
+    return "http://localhost:8080/api/news";
+}
+
+std::optional<std::string> GetNewsBody() {
+    const auto url = GetNewsFeedUrl();
+
+    LOG_INFO(Common, "Fetching news feed from {}", url);
+    return MakeRequest(url);
 }
 
 bool HeadRequest(const std::string& url) {

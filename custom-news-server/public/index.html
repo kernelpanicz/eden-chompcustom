@@ -1,0 +1,471 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Eden News Server</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0e1016;
+    --panel: #161923;
+    --panel-2: #1c202c;
+    --border: #272c3a;
+    --text: #e7e9f2;
+    --muted: #8d95aa;
+    --accent: #8375ff;
+    --accent-soft: #2a2350;
+    --danger: #ff6b81;
+    --ok: #46d39a;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    padding: 24px;
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.5 "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  }
+
+  a { color: var(--accent); }
+  code { font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; font-size: 13px; }
+
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 20px;
+  }
+
+  h1 { margin: 0; font-size: 22px; letter-spacing: -0.01em; }
+  h2 { margin: 0 0 14px; font-size: 15px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+  .muted { color: var(--muted); margin: 4px 0 0; font-size: 13px; }
+
+  .layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 20px;
+    align-items: start;
+  }
+
+  @media (max-width: 900px) {
+    .layout { grid-template-columns: minmax(0, 1fr); }
+  }
+
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 20px;
+  }
+
+  .pill {
+    display: inline-block;
+    min-width: 22px;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: var(--panel-2);
+    color: var(--text);
+    font-size: 12px;
+    text-align: center;
+    letter-spacing: 0;
+  }
+
+  .post-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+
+  .post {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--panel-2);
+  }
+
+  .post.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+
+  .thumb {
+    flex: 0 0 56px;
+    height: 42px;
+    border-radius: 7px;
+    background: #0b0d12;
+    color: #4c5468;
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+  }
+
+  .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+  .meta { flex: 1 1 auto; min-width: 0; }
+  .title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sub { color: var(--muted); font-size: 12px; }
+
+  .tools { display: flex; gap: 4px; flex: 0 0 auto; }
+
+  button {
+    font: inherit;
+    font-size: 13px;
+    color: var(--text);
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 10px;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+  }
+
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity: 0.35; cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #12101f; font-weight: 600; }
+  button.primary:hover { filter: brightness(1.08); }
+  button.danger:hover { border-color: var(--danger); color: var(--danger); }
+
+  .editor { display: flex; flex-direction: column; gap: 14px; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+
+  label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
+
+  input, textarea {
+    font: inherit;
+    color: var(--text);
+    background: #0b0d12;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 9px 11px;
+    width: 100%;
+  }
+
+  textarea { resize: vertical; font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; font-size: 13px; }
+  input:focus, textarea:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-color: transparent; }
+
+  .actions { display: flex; align-items: center; gap: 10px; }
+  .status { font-size: 13px; color: var(--muted); }
+  .status.ok { color: var(--ok); }
+  .status.error { color: var(--danger); }
+
+  .empty { padding: 18px 0; }
+
+  .preview { margin-top: 20px; }
+  .preview-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+  .preview-head h2 { margin: 0; }
+
+  pre {
+    margin: 0;
+    padding: 16px;
+    max-height: 340px;
+    overflow: auto;
+    background: #0b0d12;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
+    font-size: 12.5px;
+    line-height: 1.55;
+    color: #c7d0e4;
+  }
+</style>
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <h1>Eden News Server</h1>
+      <p class="muted">
+        Eden feed: <a href="/api/news" target="_blank" rel="noreferrer"><code>/api/news</code></a>
+        &middot; Eden reads this at <code>http://localhost:8080/api/news</code>
+      </p>
+    </div>
+    <button type="button" class="primary" id="new-post">New post</button>
+  </header>
+
+  <main class="layout">
+    <section class="panel" aria-labelledby="posts-heading">
+      <h2 id="posts-heading">Posts <span class="pill" id="count">0</span></h2>
+      <p class="muted" style="margin: -6px 0 14px">
+        Eden lists posts newest-first by publish date.
+      </p>
+      <ul class="post-list" id="post-list"></ul>
+      <p class="muted empty" id="empty" hidden>No posts yet. Create one to get started.</p>
+    </section>
+
+    <section class="panel" aria-labelledby="editor-heading">
+      <h2 id="editor-heading">Editor</h2>
+      <form class="editor" id="editor" novalidate>
+        <label for="f-name">Title
+          <input id="f-name" name="name" maxlength="120" placeholder="Eden 1.2 released" required>
+        </label>
+
+        <div class="row">
+          <label for="f-published">Published at
+            <input id="f-published" name="published_at" type="datetime-local">
+          </label>
+          <label for="f-author">Author
+            <input id="f-author" name="author" maxlength="60" placeholder="Eden">
+          </label>
+        </div>
+
+        <label for="f-url">Link URL
+          <input id="f-url" name="html_url" type="url" placeholder="https://eden-emu.dev/news/...">
+        </label>
+
+        <label for="f-image">Image / banner URL
+          <input id="f-image" name="image_url" placeholder="/images/banner.jpg or https://example.com/banner.jpg">
+        </label>
+
+        <label for="f-body">Body (Markdown)
+          <textarea id="f-body" name="body" rows="9" placeholder="## What's new&#10;- Faster shader compilation&#10;- Fixed ..."></textarea>
+        </label>
+
+        <div class="actions">
+          <button type="submit" class="primary" id="save">Create post</button>
+          <button type="button" id="cancel">Reset</button>
+          <span class="status" id="status" role="status"></span>
+        </div>
+      </form>
+    </section>
+  </main>
+
+  <section class="panel preview">
+    <div class="preview-head">
+      <h2>GET /api/news</h2>
+      <button type="button" id="refresh-preview">Refresh</button>
+    </div>
+    <pre id="json-preview" tabindex="0">Loading…</pre>
+  </section>
+
+<script>
+  'use strict';
+
+  const state = { posts: [], editing: null };
+  const el = id => document.getElementById(id);
+
+  async function api(url, options) {
+    const response = await fetch(url, options);
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(body.error || `Request failed (${response.status})`);
+    }
+    return body;
+  }
+
+  function setStatus(message, kind = '') {
+    const status = el('status');
+    status.textContent = message;
+    status.className = `status ${kind}`.trim();
+    if (message) {
+      clearTimeout(setStatus.timer);
+      setStatus.timer = setTimeout(() => setStatus(''), 4000);
+    }
+  }
+
+  function isoToLocalInput(iso) {
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return '';
+    const pad = value => String(value).padStart(2, '0');
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` +
+      `T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  }
+
+  function localInputToIso(value) {
+    if (!value) return '';
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? '' : date.toISOString();
+  }
+
+  function formatDate(iso) {
+    const date = new Date(iso);
+    return Number.isNaN(date.getTime()) ? 'No date' : date.toLocaleString();
+  }
+
+  function actionButton(label, title, handler, disabled = false, extra = '') {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = label;
+    button.title = title;
+    button.setAttribute('aria-label', title);
+    button.disabled = disabled;
+    if (extra) button.className = extra;
+    button.addEventListener('click', handler);
+    return button;
+  }
+
+  function renderPosts() {
+    const list = el('post-list');
+    list.replaceChildren();
+    el('count').textContent = state.posts.length;
+    el('empty').hidden = state.posts.length > 0;
+
+    state.posts.forEach((post, index) => {
+      const item = document.createElement('li');
+      item.className = state.editing === post.id ? 'post active' : 'post';
+
+      const thumb = document.createElement('div');
+      thumb.className = 'thumb';
+      if (post.image_url) {
+        const img = document.createElement('img');
+        img.src = post.image_url;
+        img.alt = '';
+        img.loading = 'lazy';
+        img.addEventListener('error', () => { thumb.replaceChildren('IMG'); });
+        thumb.append(img);
+      } else {
+        thumb.textContent = 'IMG';
+      }
+
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      const title = document.createElement('div');
+      title.className = 'title';
+      title.textContent = post.name;
+      const sub = document.createElement('div');
+      sub.className = 'sub';
+      sub.textContent = `${formatDate(post.published_at)} · ${post.author}`;
+      meta.append(title, sub);
+
+      const tools = document.createElement('div');
+      tools.className = 'tools';
+      tools.append(
+        actionButton('↑', 'Move up', () => movePost(post.id, -1), index === 0),
+        actionButton('↓', 'Move down', () => movePost(post.id, 1), index === state.posts.length - 1),
+        actionButton('Edit', 'Edit post', () => startEdit(post.id)),
+        actionButton('Delete', 'Delete post', () => deletePost(post.id), false, 'danger'),
+      );
+
+      item.append(thumb, meta, tools);
+      list.append(item);
+    });
+  }
+
+  async function refreshPreview() {
+    try {
+      const feed = await api('/api/news');
+      el('json-preview').textContent = JSON.stringify(feed, null, 2);
+    } catch (error) {
+      el('json-preview').textContent = `Could not load /api/news: ${error.message}`;
+    }
+  }
+
+  function resetEditor() {
+    state.editing = null;
+    el('editor').reset();
+    el('save').textContent = 'Create post';
+    el('f-published').value = isoToLocalInput(new Date().toISOString());
+    renderPosts();
+  }
+
+  function startEdit(id) {
+    const post = state.posts.find(item => item.id === id);
+    if (!post) return;
+
+    state.editing = id;
+    el('f-name').value = post.name;
+    el('f-published').value = isoToLocalInput(post.published_at);
+    el('f-author').value = post.author;
+    el('f-url').value = post.html_url;
+    el('f-image').value = post.image_url;
+    el('f-body').value = post.body;
+    el('save').textContent = 'Save changes';
+    renderPosts();
+    el('f-name').focus();
+  }
+
+  async function movePost(id, delta) {
+    const index = state.posts.findIndex(post => post.id === id);
+    const target = index + delta;
+    if (index < 0 || target < 0 || target >= state.posts.length) return;
+
+    const ids = state.posts.map(post => post.id);
+    [ids[index], ids[target]] = [ids[target], ids[index]];
+
+    try {
+      state.posts = await api('/api/posts/reorder', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids }),
+      });
+      renderPosts();
+      refreshPreview();
+    } catch (error) {
+      setStatus(error.message, 'error');
+    }
+  }
+
+  async function deletePost(id) {
+    if (!window.confirm('Delete this post?')) return;
+
+    try {
+      state.posts = await api(`/api/posts/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      if (state.editing === id) resetEditor();
+      renderPosts();
+      refreshPreview();
+      setStatus('Post deleted.', 'ok');
+    } catch (error) {
+      setStatus(error.message, 'error');
+    }
+  }
+
+  el('editor').addEventListener('submit', async event => {
+    event.preventDefault();
+
+    const payload = {
+      name: el('f-name').value.trim(),
+      published_at: localInputToIso(el('f-published').value),
+      author: el('f-author').value.trim(),
+      html_url: el('f-url').value.trim(),
+      image_url: el('f-image').value.trim(),
+      body: el('f-body').value,
+    };
+
+    if (!payload.name) {
+      setStatus('A title is required.', 'error');
+      el('f-name').focus();
+      return;
+    }
+
+    const editing = state.editing;
+    try {
+      state.posts = await api(editing ? `/api/posts/${encodeURIComponent(editing)}` : '/api/posts', {
+        method: editing ? 'PUT' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      setStatus(editing ? 'Changes saved.' : 'Post created.', 'ok');
+      resetEditor();
+      refreshPreview();
+    } catch (error) {
+      setStatus(error.message, 'error');
+    }
+  });
+
+  el('cancel').addEventListener('click', () => {
+    resetEditor();
+    setStatus('');
+  });
+
+  el('new-post').addEventListener('click', () => {
+    resetEditor();
+    el('f-name').focus();
+  });
+
+  el('refresh-preview').addEventListener('click', refreshPreview);
+
+  async function init() {
+    try {
+      state.posts = await api('/api/posts');
+    } catch (error) {
+      setStatus(error.message, 'error');
+    }
+    el('f-published').value = isoToLocalInput(new Date().toISOString());
+    renderPosts();
+    refreshPreview();
+  }
+
+  init();
+</script>
+</body>
+</html>

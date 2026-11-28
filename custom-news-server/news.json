@@ -1,0 +1,20 @@
+[
+  {
+    "id": "1",
+    "name": "Welcome to your custom news feed",
+    "body": "## Welcome\n\nThis post is served by the local news server and rendered by Eden's News applet.\n\n- Edit or delete it from the dashboard\n- Use **Markdown** in the body\n- Titles should be unique: Eden derives each post's ID from the title",
+    "html_url": "https://eden-emu.dev/",
+    "published_at": "2026-11-20T12:00:00Z",
+    "author": "Eden",
+    "image_url": ""
+  },
+  {
+    "id": "2",
+    "name": "Banners and authors",
+    "body": "Set the author to change the publisher name shown in the applet, and point the banner field at a JPEG or PNG (absolute, or relative to this server) to replace the default logo.",
+    "html_url": "https://eden-emu.dev/",
+    "published_at": "2026-11-18T09:30:00Z",
+    "author": "Eden Team",
+    "image_url": ""
+  }
+]

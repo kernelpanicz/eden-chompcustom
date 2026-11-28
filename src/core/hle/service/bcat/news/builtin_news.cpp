@@ -53,6 +53,35 @@ u32 HashToNewsId(std::string_view key) {
     return static_cast<u32>(std::hash<std::string_view>{}(key) & 0x7FFFFFFF);
 }
 
+// Banner URLs supplied by the news feed, keyed by news id.
+std::mutex image_urls_mutex;
+::Common::unordered_map<std::string, std::string> news_image_urls;
+
+void SetNewsImageUrl(std::string_view news_id, std::string_view url) {
+    std::lock_guard lock{image_urls_mutex};
+    news_image_urls[std::string{news_id}] = std::string{url};
+}
+
+std::string GetNewsImageUrl(std::string_view news_id) {
+    std::lock_guard lock{image_urls_mutex};
+    const auto it = news_image_urls.find(std::string{news_id});
+    return it == news_image_urls.end() ? std::string{} : it->second;
+}
+
+// Relative URLs are resolved against the news feed's origin.
+std::string ResolveNewsUrl(std::string_view url) {
+    if (url.find("://") != std::string_view::npos) {
+        return std::string{url};
+    }
+
+    const std::string base = Common::Net::GetNewsFeedUrl();
+    const auto scheme_end = base.find("://");
+    const auto host_end = base.find('/', scheme_end == std::string::npos ? 0 : scheme_end + 3);
+    const std::string origin = host_end == std::string::npos ? base : base.substr(0, host_end);
+
+    return std::format("{}{}{}", origin, url.starts_with('/') ? "" : "/", url);
+}
+
 std::vector<u8> TryLoadFromDisk(const std::filesystem::path& path) {
     if (!std::filesystem::exists(path)) return {};
 
@@ -70,9 +99,8 @@ std::vector<u8> TryLoadFromDisk(const std::filesystem::path& path) {
 }
 
 // TODO(crueter): Migrate to use Common::Net
-std::vector<u8> DownloadImage(const std::string& url_path, const std::filesystem::path& cache_path) {
-    const auto url = std::format("https://eden-emu.dev{}", url_path);
-    LOG_DEBUG(Service_BCAT, "Downloading image: https://eden-emu.dev{}", url_path);
+std::vector<u8> DownloadImageUrl(const std::string& url, const std::filesystem::path& cache_path) {
+    LOG_DEBUG(Service_BCAT, "Downloading image: {}", url);
     try {
         if (auto body = Common::Net::MakeRequest(url)) {
             std::vector<u8> data(body->begin(), body->end());
@@ -85,7 +113,7 @@ std::vector<u8> DownloadImage(const std::string& url_path, const std::filesystem
             return data;
         }
     } catch (...) {
-        LOG_WARNING(Service_BCAT, "Failed to download: {}", url_path);
+        LOG_WARNING(Service_BCAT, "Failed to download: {}", url);
     }
     return {};
 }
@@ -97,7 +125,7 @@ std::vector<u8> LoadDefaultLogo(bool large) {
     auto data = TryLoadFromDisk(path);
     if (!data.empty()) return data;
 
-    return DownloadImage(url, path);
+    return DownloadImageUrl(std::format("https://eden-emu.dev{}", url), path);
 }
 
 void LoadDefaultLogos() {
@@ -123,8 +151,15 @@ std::vector<u8> GetNewsImage(std::string_view news_id, bool large) {
     auto data = TryLoadFromDisk(cache_path);
 
     if (data.empty()) {
-        const std::string url = std::format("/news/{}_{}.jpg", id_str, large ? "large" : "small");
-        data = DownloadImage(url, cache_path);
+        if (const auto custom_url = GetNewsImageUrl(id_str); !custom_url.empty()) {
+            data = DownloadImageUrl(ResolveNewsUrl(custom_url), cache_path);
+        }
+    }
+
+    if (data.empty()) {
+        const std::string url = std::format("https://eden-emu.dev/news/{}_{}.jpg", id_str,
+                                            large ? "large" : "small");
+        data = DownloadImageUrl(url, cache_path);
     }
 
     if (data.empty()) {
@@ -301,6 +336,10 @@ void ImportReleases(const std::vector<Common::Net::Release> &releases) {
         std::hash<std::string> hash;
         const u32 news_id = u32(hash(rel.name) & 0x7FFFFFFF);
         news_ids.push_back(news_id);
+
+        if (rel.image_url && !rel.image_url->empty()) {
+            SetNewsImageUrl(std::format("{}", news_id), *rel.image_url);
+        }
     }
 
     PreloadNewsImages(news_ids);
@@ -316,7 +355,7 @@ void ImportReleases(const std::vector<Common::Net::Release> &releases) {
         const u64 pickup_limit = published + 600000000;
         const u32 priority = 2500;
 
-        std::string author = "Eden";
+        std::string author = rel.author && !rel.author->empty() ? *rel.author : "Eden";
 
         auto payload = BuildMsgpack(title, FormatBody(body, title), title, published,
                                     pickup_limit, priority, {"en"}, author, {},
@@ -342,6 +381,37 @@ void ImportReleases(const std::vector<Common::Net::Release> &releases) {
 
         NewsStorage::Instance().UpsertRaw(meta, std::move(payload));
     }
+}
+
+// Restrict the News applet's browser to the host that serves the article.
+std::string BuildAllowDomains(std::string_view url) {
+    const auto scheme_end = url.find("://");
+    const auto host_begin = scheme_end == std::string_view::npos ? std::string_view::npos
+                                                                 : scheme_end + 3;
+    const auto host_end = host_begin == std::string_view::npos
+                              ? std::string_view::npos
+                              : url.find('/', host_begin);
+
+    std::string host{host_begin == std::string_view::npos || host_end == std::string_view::npos
+                         ? std::string_view{}
+                         : url.substr(host_begin, host_end - host_begin)};
+    if (host.empty()) {
+        return "^https?://git\\.eden-emu\\.dev(/|$)";
+    }
+
+    // Escape regex metacharacters so the host is matched literally.
+    std::string escaped;
+    escaped.reserve(host.size());
+    for (const char c : host) {
+        if (c == '.' || c == '\\' || c == '/' || c == '(' || c == ')' || c == '^' || c == '$' ||
+            c == '|' || c == '?' || c == '*' || c == '+' || c == '[' || c == ']' || c == '{' ||
+            c == '}') {
+            escaped += '\\';
+        }
+        escaped += c;
+    }
+
+    return std::format("^https?://{}(/|$)", escaped);
 }
 
 } // anonymous namespace
@@ -416,7 +486,7 @@ std::vector<u8> BuildMsgpack(std::string_view title, std::string_view body,
 
     // Topic name = who wrote it
     w.WriteKey("topic_name");
-    w.WriteString("Eden");
+    w.WriteString(author.empty() ? "Eden" : author);
 
     w.WriteKey("list_image");
     w.WriteBinary(img_small);
@@ -428,7 +498,7 @@ std::vector<u8> BuildMsgpack(std::string_view title, std::string_view body,
     w.WriteString("");
 
     w.WriteKey("allow_domains");
-    w.WriteString("^https?://git.eden-emu.dev(/|$)");
+    w.WriteString(BuildAllowDomains(html_url));
 
     // More link
     w.WriteKey("more");
@@ -438,7 +508,8 @@ std::vector<u8> BuildMsgpack(std::string_view title, std::string_view body,
     w.WriteKey("url");
     w.WriteString(html_url);
     w.WriteKey("text");
-    w.WriteString("Open Forgejo");
+    w.WriteString(html_url.find("git.eden-emu.dev") != std::string::npos ? "Open Forgejo"
+                                                                         : "Read more");
 
     // Body
     w.WriteKey("body");
@@ -475,13 +546,16 @@ void EnsureBuiltinNewsLoaded() {
         }
 
         std::thread([] {
-            if (const auto fresh = Common::Net::GetReleasesBody()) {
+            if (const auto fresh = Common::Net::GetNewsBody()) {
                 const std::string body = fresh.value();
                 WriteCachedJson(body);
                 const auto releases = Common::Net::GetReleasesFromJson(body);
+
+                // The feed is authoritative: drop cached entries from a previously configured feed.
+                NewsStorage::Instance().Clear();
                 ImportReleases(releases);
 
-                LOG_INFO(Service_BCAT, "news: {} entries updated from Forgejo", NewsStorage::Instance().ListAll().size());
+                LOG_INFO(Service_BCAT, "news: {} entries updated from the news feed", NewsStorage::Instance().ListAll().size());
             }
         }).detach();
     });
