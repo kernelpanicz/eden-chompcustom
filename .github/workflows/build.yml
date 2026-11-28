@@ -1,32 +1,38 @@
-name: Build Eden for Windows
+name: Eden Windows Build
 
 on:
-  push:
-    branches: ["**"]
-  pull_request:
-    branches: ["**"]
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: eden-windows-build
+  cancel-in-progress: true
+
 jobs:
-  build-windows:
-    name: Windows x64 Release
+  build:
+    name: Build Eden x64
     runs-on: windows-latest
     timeout-minutes: 180
 
+    defaults:
+      run:
+        shell: msys2 {0}
+
     steps:
-      - name: Checkout source
+      - name: Checkout repository
         uses: actions/checkout@v4
         with:
           submodules: recursive
+          fetch-depth: 0
 
-      - name: Set up MSYS2 UCRT64
+      - name: Initialize MSYS2 UCRT64
         uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
           update: true
+          cache: true
           install: >-
             git
             make
@@ -38,21 +44,19 @@ jobs:
             pactoys
             perl
 
-      - name: Install Eden dependencies
-        shell: msys2 {0}
+      - name: Install build dependencies
         run: |
           pacman -S --needed --noconfirm \
+            mingw-w64-ucrt-x86_64-clang \
+            mingw-w64-ucrt-x86_64-cmake \
+            mingw-w64-ucrt-x86_64-ninja \
+            mingw-w64-ucrt-x86_64-python-pip \
             mingw-w64-ucrt-x86_64-qt6-base \
             mingw-w64-ucrt-x86_64-qt6-charts \
             mingw-w64-ucrt-x86_64-qt6-tools \
             mingw-w64-ucrt-x86_64-qt6-translations \
             mingw-w64-ucrt-x86_64-qt6-svg \
-            mingw-w64-ucrt-x86_64-cmake \
-            mingw-w64-ucrt-x86_64-clang \
-            mingw-w64-ucrt-x86_64-python-pip \
             mingw-w64-ucrt-x86_64-openssl \
-            mingw-w64-ucrt-x86_64-vulkan-memory-allocator \
-            mingw-w64-ucrt-x86_64-glslang \
             mingw-w64-ucrt-x86_64-boost \
             mingw-w64-ucrt-x86_64-lz4 \
             mingw-w64-ucrt-x86_64-zlib \
@@ -60,42 +64,55 @@ jobs:
             mingw-w64-ucrt-x86_64-enet \
             mingw-w64-ucrt-x86_64-opus \
             mingw-w64-ucrt-x86_64-libusb \
-            mingw-w64-ucrt-x86_64-SDL3 \
             mingw-w64-ucrt-x86_64-vulkan-headers \
             mingw-w64-ucrt-x86_64-vulkan-loader \
-            mingw-w64-ucrt-x86_64-toolchain
+            mingw-w64-ucrt-x86_64-vulkan-utility-libraries \
+            mingw-w64-ucrt-x86_64-spirv-tools \
+            mingw-w64-ucrt-x86_64-spirv-headers \
+            mingw-w64-ucrt-x86_64-vulkan-memory-allocator \
+            mingw-w64-ucrt-x86_64-glslang
 
-      - name: Check SDL3 package
-        shell: msys2 {0}
+      - name: Verify build tools
         run: |
-          pacman -Ss sdl3
-          pkg-config --modversion sdl3
+          cmake --version
+          ninja --version
+          clang --version
+          python --version
+          pacman -Q mingw-w64-ucrt-x86_64-qt6-base
 
       - name: Install Vulkan SDK
         shell: pwsh
         run: |
+          if (!(Test-Path "./tools/windows/install-vulkan-sdk.ps1")) {
+            throw "Vulkan SDK installer script is missing from this repository."
+          }
           ./tools/windows/install-vulkan-sdk.ps1
 
-      - name: Configure Eden
-        shell: msys2 {0}
+      - name: Configure CMake
         run: |
-          cmake -S . -B build \
-            -G Ninja \
+          export CC=clang
+          export CXX=clang++
+          cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DYUZU_TESTS=OFF
 
-      - name: Build Eden
-        shell: msys2 {0}
+      - name: Compile Eden
         run: |
           cmake --build build --parallel 2
 
-      - name: Upload Windows build
-        if: success()
+      - name: Verify executable
+        run: |
+          if [ ! -f build/bin/eden.exe ]; then
+            echo "ERROR: Eden executable was not generated."
+            find build -iname "*.exe" -type f
+            exit 1
+          fi
+          ls -lh build/bin/eden.exe
+
+      - name: Upload compiled Eden
         uses: actions/upload-artifact@v4
         with:
           name: Eden-Windows-x64
-          path: |
-            build/bin/eden.exe
-            build/bin/*.dll
-          if-no-files-found: warn
-          retention-days: 14
+          path: build/bin/
+          if-no-files-found: error
+          retention-days: 7
