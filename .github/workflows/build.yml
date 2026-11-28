@@ -1,4 +1,3 @@
-```yaml
 name: Build Eden for Windows
 
 on:
@@ -92,4 +91,3 @@ jobs:
             build/bin/*.dll
           if-no-files-found: warn
           retention-days: 14
-```
