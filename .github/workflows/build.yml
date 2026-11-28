@@ -19,15 +19,13 @@ env:
   PGO_TARGET: standard
   ARCH: amd64-gcc-standard
   BUILD_TYPE: Release
-  CCACHE: "true"
-  SCCACHE_GHA_ENABLED: "true"
   CPM_SOURCE_CACHE: ${{ github.workspace }}/.cache
 
 jobs:
   build:
     name: Windows x64 UCRT64 GCC
     runs-on: windows-latest
-    timeout-minutes: 180
+    timeout-minutes: 240
 
     steps:
       - name: Checkout source
@@ -36,25 +34,21 @@ jobs:
           submodules: recursive
           fetch-depth: 0
 
-      - name: Validate Eden build scripts
+      - name: Validate build scripts
         shell: bash
         run: |
           set -e
           for file in \
             CMakeLists.txt \
             .ci/build/configure.sh \
-            .ci/build/project.sh \
-            .ci/build/platform.sh \
-            .ci/build/targets.sh \
-            .ci/build/compiler.sh \
             .ci/package/windows.sh
           do
             if [ ! -f "$file" ]; then
-              echo "::error::Required Eden build file missing: $file"
+              echo "::error::Missing required file: $file"
               exit 1
             fi
           done
-          echo "All required Eden build files are present."
+          echo "Build scripts verified."
 
       - name: Restore CPM dependency cache
         uses: actions/cache@v4
@@ -72,41 +66,68 @@ jobs:
           update: true
           cache: true
           install: >-
-            git make autoconf libtool automake-wrapper patch jq
-            pactoys ninja
+            git
+            make
+            autoconf
+            libtool
+            automake-wrapper
+            patch
+            jq
+            pactoys
+            ninja
+            perl
           pacboy: >-
-            qt6-tools:p qt6-translations:p qt6-svg:p
-            7zip:p sccache:p cmake:p toolchain:p clang:p python-pip:p lld:p
-            openssl:p boost:p fmt:p lz4:p nlohmann-json:p zlib:p zstd:p
-            vulkan-memory-allocator:p vulkan-devel:p glslang:p
-            enet:p opus:p mbedtls:p libusb:p unordered_dense:p
-            jbigkit:p xz:p libdeflate:p bzip2:p lerc:p graphite2:p crt-git:p
-            libwebp:p libtiff:p brotli:p
+            qt6-tools:p
+            qt6-translations:p
+            qt6-svg:p
+            7zip:p
+            cmake:p
+            toolchain:p
+            python-pip:p
+            openssl:p
+            boost:p
+            fmt:p
+            lz4:p
+            nlohmann-json:p
+            zlib:p
+            zstd:p
+            vulkan-memory-allocator:p
+            vulkan-devel:p
+            glslang:p
+            enet:p
+            opus:p
+            mbedtls:p
+            libusb:p
+            unordered_dense:p
+            jbigkit:p
+            xz:p
+            libdeflate:p
+            bzip2:p
+            lerc:p
+            graphite2:p
+            crt-git:p
+            libwebp:p
+            libtiff:p
+            brotli:p
 
       - name: Verify toolchain
         shell: msys2 {0}
         run: |
           set -e
-          echo "Compiler:"
           gcc --version
-          echo "C++ compiler:"
           g++ --version
-          echo "CMake:"
           cmake --version
-          echo "Ninja:"
           ninja --version
-          echo "sccache:"
-          sccache --version
+          python --version
 
       - name: Configure Eden
         shell: msys2 {0}
         env:
           MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
-          CCACHE_PATH: sccache
         run: |
           set -e
           git config --global core.autocrlf off
-          ./.ci/build/configure.sh -DCCACHE_PATH=sccache
+          ./.ci/build/configure.sh
 
       - name: Build Eden
         shell: msys2 {0}
@@ -130,10 +151,12 @@ jobs:
             echo "::error::Packaging did not create artifacts directory."
             exit 1
           fi
+
           if [ -z "$(find artifacts -type f -print -quit)" ]; then
             echo "::error::No packaged files were generated."
             exit 1
           fi
+
           find artifacts -type f -printf '%p (%k KB)\n'
 
       - name: Upload Windows build
