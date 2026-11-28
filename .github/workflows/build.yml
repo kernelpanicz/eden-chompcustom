@@ -1,4 +1,4 @@
-name: Eden Windows Build
+name: Eden Windows x64 Build
 
 on:
   workflow_dispatch:
@@ -7,112 +7,139 @@ permissions:
   contents: read
 
 concurrency:
-  group: eden-windows-build
+  group: eden-windows-x64
   cancel-in-progress: true
+
+env:
+  BUILD_ID: manual
+  DEVEL: "false"
+  FORCE_PGO: "false"
+  TARGET: amd64
+  COMPILER: gcc
+  PGO_TARGET: standard
+  ARCH: amd64-gcc-standard
+  BUILD_TYPE: Release
+  CCACHE: "true"
+  SCCACHE_GHA_ENABLED: "true"
+  CPM_SOURCE_CACHE: ${{ github.workspace }}/.cache
 
 jobs:
   build:
-    name: Build Eden x64
+    name: Windows x64 UCRT64 GCC
     runs-on: windows-latest
     timeout-minutes: 180
 
-    defaults:
-      run:
-        shell: msys2 {0}
-
     steps:
-      - name: Checkout repository
+      - name: Checkout source
         uses: actions/checkout@v4
         with:
           submodules: recursive
           fetch-depth: 0
 
-      - name: Initialize MSYS2 UCRT64
+      - name: Validate Eden build scripts
+        shell: bash
+        run: |
+          set -e
+          for file in \
+            CMakeLists.txt \
+            .ci/build/configure.sh \
+            .ci/build/project.sh \
+            .ci/build/platform.sh \
+            .ci/build/targets.sh \
+            .ci/build/compiler.sh \
+            .ci/package/windows.sh
+          do
+            if [ ! -f "$file" ]; then
+              echo "::error::Required Eden build file missing: $file"
+              exit 1
+            fi
+          done
+          echo "All required Eden build files are present."
+
+      - name: Restore CPM dependency cache
+        uses: actions/cache@v4
+        with:
+          path: .cache
+          key: eden-windows-ucrt64-amd64-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', '.ci/build/**') }}
+          restore-keys: |
+            eden-windows-ucrt64-amd64-
+
+      - name: Setup MSYS2 UCRT64
+        id: msys2
         uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
           update: true
           cache: true
           install: >-
-            git
-            make
-            autoconf
-            libtool
-            automake-wrapper
-            jq
-            patch
-            pactoys
-            perl
+            git make autoconf libtool automake-wrapper patch jq
+            pactoys ninja
+          pacboy: >-
+            qt6-tools:p qt6-translations:p qt6-svg:p
+            7zip:p sccache:p cmake:p toolchain:p clang:p python-pip:p lld:p
+            openssl:p boost:p fmt:p lz4:p nlohmann-json:p zlib:p zstd:p
+            vulkan-memory-allocator:p vulkan-devel:p glslang:p
+            enet:p opus:p mbedtls:p libusb:p unordered_dense:p
+            jbigkit:p xz:p libdeflate:p bzip2:p lerc:p graphite2:p crt-git:p
+            libwebp:p libtiff:p brotli:p
 
-      - name: Install build dependencies
+      - name: Verify toolchain
+        shell: msys2 {0}
         run: |
-          pacman -S --needed --noconfirm \
-            mingw-w64-ucrt-x86_64-clang \
-            mingw-w64-ucrt-x86_64-cmake \
-            mingw-w64-ucrt-x86_64-ninja \
-            mingw-w64-ucrt-x86_64-python-pip \
-            mingw-w64-ucrt-x86_64-qt6-base \
-            mingw-w64-ucrt-x86_64-qt6-charts \
-            mingw-w64-ucrt-x86_64-qt6-tools \
-            mingw-w64-ucrt-x86_64-qt6-translations \
-            mingw-w64-ucrt-x86_64-qt6-svg \
-            mingw-w64-ucrt-x86_64-openssl \
-            mingw-w64-ucrt-x86_64-boost \
-            mingw-w64-ucrt-x86_64-lz4 \
-            mingw-w64-ucrt-x86_64-zlib \
-            mingw-w64-ucrt-x86_64-zstd \
-            mingw-w64-ucrt-x86_64-enet \
-            mingw-w64-ucrt-x86_64-opus \
-            mingw-w64-ucrt-x86_64-libusb \
-            mingw-w64-ucrt-x86_64-vulkan-headers \
-            mingw-w64-ucrt-x86_64-vulkan-loader \
-            mingw-w64-ucrt-x86_64-vulkan-utility-libraries \
-            mingw-w64-ucrt-x86_64-spirv-tools \
-            mingw-w64-ucrt-x86_64-spirv-headers \
-            mingw-w64-ucrt-x86_64-vulkan-memory-allocator \
-            mingw-w64-ucrt-x86_64-glslang
-
-      - name: Verify build tools
-        run: |
+          set -e
+          echo "Compiler:"
+          gcc --version
+          echo "C++ compiler:"
+          g++ --version
+          echo "CMake:"
           cmake --version
+          echo "Ninja:"
           ninja --version
-          clang --version
-          python --version
-          pacman -Q mingw-w64-ucrt-x86_64-qt6-base
+          echo "sccache:"
+          sccache --version
 
-      - name: Install Vulkan SDK
-        shell: pwsh
+      - name: Configure Eden
+        shell: msys2 {0}
+        env:
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
+          CCACHE_PATH: sccache
         run: |
-          if (!(Test-Path "./tools/windows/install-vulkan-sdk.ps1")) {
-            throw "Vulkan SDK installer script is missing from this repository."
-          }
-          ./tools/windows/install-vulkan-sdk.ps1
+          set -e
+          git config --global core.autocrlf off
+          ./.ci/build/configure.sh -DCCACHE_PATH=sccache
 
-      - name: Configure CMake
+      - name: Build Eden
+        shell: msys2 {0}
         run: |
-          export CC=clang
-          export CXX=clang++
-          cmake -S . -B build -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DYUZU_TESTS=OFF
-
-      - name: Compile Eden
-        run: |
+          set -e
           cmake --build build --parallel 2
 
-      - name: Verify executable
+      - name: Package Eden
+        shell: msys2 {0}
+        env:
+          MSYS_TOOLCHAIN: UCRT64
         run: |
-          if [ ! -f build/bin/eden.exe ]; then
-            echo "ERROR: Eden executable was not generated."
-            find build -iname "*.exe" -type f
+          set -e
+          ./.ci/package/windows.sh
+
+      - name: Verify packaged files
+        shell: msys2 {0}
+        run: |
+          set -e
+          if [ ! -d artifacts ]; then
+            echo "::error::Packaging did not create artifacts directory."
             exit 1
           fi
-          ls -lh build/bin/eden.exe
+          if [ -z "$(find artifacts -type f -print -quit)" ]; then
+            echo "::error::No packaged files were generated."
+            exit 1
+          fi
+          find artifacts -type f -printf '%p (%k KB)\n'
 
-      - name: Upload compiled Eden
+      - name: Upload Windows build
         uses: actions/upload-artifact@v4
         with:
-          name: Eden-Windows-x64
-          path: build/bin/
+          name: Eden-Windows-x64-UCRT64-GCC
+          path: artifacts/*
           if-no-files-found: error
           retention-days: 7
