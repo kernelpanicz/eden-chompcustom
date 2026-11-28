@@ -1,0 +1,95 @@
+```yaml
+name: Build Eden for Windows
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: ["**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    name: Windows x64 Release
+    runs-on: windows-latest
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up MSYS2 UCRT64
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            git
+            make
+            autoconf
+            libtool
+            automake-wrapper
+            jq
+            patch
+            pactoys
+
+      - name: Install Eden dependencies
+        shell: msys2 {0}
+        run: |
+          pacboy -S --needed --noconfirm \
+            qt6-base \
+            qt6-charts \
+            qt6-tools \
+            qt6-translations \
+            qt6-svg \
+            cmake \
+            toolchain \
+            clang \
+            python-pip \
+            openssl \
+            vulkan-memory-allocator \
+            vulkan-devel \
+            glslang \
+            boost \
+            lz4 \
+            zlib \
+            zstd \
+            enet \
+            opus \
+            libusb \
+            SDL3
+
+      - name: Install Vulkan SDK
+        shell: pwsh
+        run: |
+          ./tools/windows/install-vulkan-sdk.ps1
+
+      - name: Configure
+        shell: msys2 {0}
+        run: |
+          cmake -S . -B build \
+            -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DYUZU_TESTS=OFF
+
+      - name: Build
+        shell: msys2 {0}
+        run: |
+          cmake --build build --parallel 2
+
+      - name: Upload Eden executable
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Eden-Windows-x64
+          path: |
+            build/bin/eden.exe
+            build/bin/*.dll
+          if-no-files-found: warn
+          retention-days: 14
+```
